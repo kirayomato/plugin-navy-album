@@ -1,6 +1,6 @@
 {
   "name": "poi-plugin-navy-album-kai",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "Show illustration album of ships and items.",
   "main": "index.es",
   "files": [
@@ -34,6 +34,10 @@
   },
   "contributors": [
     {
+      "name": "kirayomato",
+      "url": "https://github.com/kirayomato"
+    },
+    {
       "name": "Dazzy Ding",
       "link": "https://github.com/yukixz"
     }
@@ -47,7 +51,7 @@
     "title": "Package.Name",
     "description": "Package.Desc",
     "icon": "th-list",
-    "priority": 51,
+    "priority": 50,
     "apiVer": {
       "7.99.99": "0.3.5",
       "8.1.0-beta.4": "0.4.1",
