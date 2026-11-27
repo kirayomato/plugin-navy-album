@@ -1,7 +1,7 @@
 # 发布到 npm（让 poi 能在线安装）
 
 本文档记录发布这个 fork 前必须知道的约束，以及发布/验证的完整流程。
-结论性信息都来自 poi 源码与 npm registry 实测（2026-10）。
+结论性信息都来自 poi 源码与 npm registry 实测（2026-10 ~ 2026-11）。
 
 ## 一、硬约束
 
@@ -14,12 +14,13 @@
    `/^poi-plugin-.+$/`（`views/components/settings/plugin/name-input.tsx`），
    不符合就禁用安装按钮。
 
-3. **不能用 scoped 名（`@you/poi-plugin-xxx`）**
-   虽然上面的校验允许 scoped，但 poi 枚举已装插件用的是
+3. **不要用 scoped 名（`@you/poi-plugin-xxx`）**
+   本机 poi 12.0.1 的校验虽然允许 scoped，但枚举已装插件用的是
    `glob(join(PLUGIN_PATH, 'node_modules', 'poi-plugin-*'))`
    （`views/services/plugin-manager/index.ts`），只扫一层目录。
    scoped 包会落在 `node_modules/@you/poi-plugin-xxx`，**装了也不会被加载**。
-   → 只能用不带 scope 的独立包名。
+   当前 poi master 已把 `@*/poi-plugin-*` 加进 `PLUGIN_NAME_PATTERNS`，
+   但旧版 poi 仍不认；为了兼容性只用不带 scope 的独立包名。
 
 4. **首次发布前必须 `npm install`**
    繁简转换依赖 `opencc-js`，代码里对它做了懒加载 + 失败降级：
@@ -205,9 +206,9 @@ Get-ChildItem -Path .\ui -Recurse -Filter *.es | ForEach-Object {
 
 - `package.json` 的 `files` 白名单：只发布运行所需文件
   （`index.es`、`ipc.es`、`ptyp.es`、`devtools.es` + `assets/ game-misc/ observers/ p-state/ selectors/ store/ ui/`）。
-  tarball 约 215KB / 115 个文件。
+  registry 上的 1.9.0 实测为 117 个文件、解压约 668 KB。
   顺带确保 `.eslintrc.js`、`.workbuddy/`（本地记忆）、`test/`、`scripts/`、`docs/` 不会被打包。
-- `version` 已升到 **1.8.0**（新增繁简转换属于 minor）。
+- `version` 已升到 **1.9.0**（本地工作区；registry 1.9.0 已发布，`latest` 指向它）。
 - `repository` / `bugs` / `homepage` 指向本 fork。
 - `prepublishOnly: npm test`：`npm publish` 前自动跑测试，测试挂了就发不出去。
 - `npm run pack:check`：干跑打包，打印文件清单与体积（不写盘、不需要联网）。
@@ -239,10 +240,16 @@ npm view <新包名> version dist.tarball
 npm view <新包名> maintainers
 ```
 
+> ⚠️ 新包第一次发布别先拿 `npm stage publish` 试探：npm 会立刻生成一个公开的
+> `0.0.0-stage` 占位版本，description 固定为
+> `Temporary package placeholder for staged publishing`，且会留在版本列表里。
+> 要么直接 `npm publish`，要么按 staged publishing 流程用 `npm stage approve`
+> 把暂存版本正式放出来。详见第十节。
+
 发布后补两件事：
 
 ```bash
-git tag v1.8.0 && git push origin v1.8.0
+git tag v<version> && git push origin v<version>   # 例如 v1.9.0
 ```
 
 并在 README 顶部加一段安装说明（可参考下面这段，把包名替换掉）：
@@ -251,13 +258,13 @@ git tag v1.8.0 && git push origin v1.8.0
 ## Installation
 
 In poi: Settings → Plugins → "Install directly from npm" → 输入
-`poi-plugin-navy-album-cn` → Install。装完重启 poi。
+`poi-plugin-navy-album-kai` → Install。装完重启 poi。
 ```
 
 ## 五、用户侧怎么装（poi 内）
 
 poi → 设置（Settings）→ 插件（Plugins）→ 底部「Install directly from npm」
-输入包名 → Install。poi 会在自己的插件目录里执行 `npm install`，
+输入包名（当前是 `poi-plugin-navy-album-kai`）→ Install。poi 会在自己的插件目录里执行 `npm install`，
 所以 `opencc-js` 会被自动装到用户机器上，用户无需手动做任何事。
 
 想升级就是同一个输入框再装一次（或插件条目上的更新按钮）。
@@ -287,27 +294,27 @@ poi 应用内的插件列表来自 poi 仓库的 `assets/data/plugin.json`
 poi 读插件时的判定逻辑（`views/services/plugin-manager/read-plugin.tsx`）：
 
 > 对 `apiVer` 里每一条 `poi版本上限 → 插件版本上限`，
-> 若 `POI_VERSION <= 上限` 且 `插件version > 该映射值`，则 `needRollback = true`，
-> 版本被回滚成映射值，插件显示为「需要更新」。
+> 若 `semver.lte(POI_VERSION, 上限)` 且 `semver.gt(插件version, 该映射值)`，
+> 则 `needRollback = true`，版本被回滚成映射值，插件显示为「需要更新」。
 
-当前 `apiVer` 只覆盖到 `8.99.99 → 0.7.8`。而市面上的 poi 已经是 12.x：
+当前工作区与 npm 上的 1.9.0 都只覆盖到 `8.99.99 → 0.7.8`，因此在 poi 12 上
+`12.0.1 <= 8.99.99` 不成立，不触发回滚，可以正常用；在 poi ≤ 8.99.99 上
+`1.9.0 > 0.7.8` 会回滚到 0.7.8（上游 1.7.21 也继承了这个限制）。
 
-- 在 poi 12 上：`12.10.3 <= 8.99.99` 不成立 → 不触发回滚，**可以正常用**；
-- 在 poi ≤ 8.99.99 上：插件版本 1.8.0 > 0.7.8 → 会被回滚/提示更新
-  （上游 1.7.21 也一样，这是继承下来的问题）。
-
-要照顾老 poi，就往 `apiVer` 里补一条覆盖当前 poi 大版本的映射，例如：
+工作区曾加过 `12.99.99 → 1.8.0`（commit `3fd52cc`），现已删除：poi 12 上
+`12.0.1 <= 12.99.99` 且 `1.9.0 > 1.8.0` 会同时成立，反而把插件回滚成 1.8.0。
+要保留这条就必须让映射值不小于当前 `version`，例如 `"12.99.99": "1.9.0"`；
+否则不要加，poi 12 本来就能用。
 
 ```json
 "apiVer": {
   "7.99.99": "0.3.5",
   "8.1.0-beta.4": "0.4.1",
-  "8.99.99": "0.7.8",
-  "12.99.99": "1.8.0"
+  "8.99.99": "0.7.8"
 }
 ```
 
-补之前请先在对应 poi 版本上真机验证一遍，这属于对外兼容性声明。
+改之前请先在对应 poi 版本上真机验证一遍，这属于对外兼容性声明。
 
 ## 九、以后每次发版
 
@@ -316,3 +323,60 @@ poi 读插件时的判定逻辑（`views/services/plugin-manager/read-plugin.tsx
 3. `npm publish`
 4. `git tag` 并 push
 5. 需要时更新 README 的 Changelog 段落
+
+## 十、分阶段发布会留下 `0.0.0-stage` 占位版本（2026-11 实测）
+
+现象：poi 装完插件后，插件描述显示
+`Temporary package placeholder for staged publishing`，而不是 i18n 里的文案。
+
+这不是 poi 读错字段，也不是 `poiPlugin.description` 写错，而是 npm 的 staged publishing：
+对一个 registry 上还不存在的包执行 `npm stage publish` 时，npm 会**立即**发布一个
+公开的 `0.0.0-stage` 占位版本，它的 description 就是这句英文。正式版本要等维护者
+approve（或另行 `npm publish`）才会出现在 registry；占位版本会继续留在版本列表里。
+
+本包实测时间线：
+
+| 版本 | 发布时间（UTC+8） | description |
+| --- | --- | --- |
+| `0.0.0-stage` | 2026-11-27 23:27:21 | `Temporary package placeholder for staged publishing` |
+| `1.9.0` | 2026-11-27 23:31:29 | `Show illustration album of ships and items.` |
+
+`dist-tags.latest` 已指向 `1.9.0`；如果在 23:31 之前安装，拿到的就是占位版本或旧索引缓存。
+
+处理：
+
+- 用户侧：在 poi 插件管理里卸载后重装，确认装的是 `1.9.0`。仍显示旧描述就先关 poi，
+  清 npm 缓存（`npm cache clean --force`），或在 `%APPDATA%\poi\plugins` 执行
+  `npm install poi-plugin-navy-album-kai@1.9.0`。
+- 发布侧（需 maintainer 权限，且不可逆）：发布 72 小时内可尝试
+  `npm unpublish poi-plugin-navy-album-kai@0.0.0-stage --force` 删掉占位版本。
+  更简单的预防办法是首次发布直接用 `npm publish`，不要先 `npm stage publish`。
+
+## 十一、手动放插件要去 `plugins-extra`，不要放 `plugins`
+
+现象：把构建好的插件目录手拷到 `%APPDATA%\poi\plugins\node_modules\` 后，
+过一段时间文件夹消失。
+
+原因：`plugins/node_modules` 是 poi 用 npm 托管的共享依赖树，同目录有
+`package.json` / `package-lock.json`。poi 安装、更新、修复插件（含自动更新）时会在
+该目录跑 npm install；没登记在 `plugins/package.json` 的目录会被当成 extraneous
+清掉。新版 npm 也不认 `--no-prune`，所以旧版 poi 里加这个参数也挡不住。
+
+正确位置：
+
+```
+%APPDATA%\poi\plugins-extra\node_modules\poi-plugin-navy-album-kai\
+```
+
+poi 启动时会同时扫描 `PLUGIN_PATH` 和 `PLUGIN_EXTRA_PATH`
+（`views/env-parts/const.ts`、`views/services/plugin-manager/index.ts`），
+extra 里的插件标记为 `isExtra`，不参与 npm 安装/卸载/修复；同名 id 时 extra 覆盖普通目录。
+这里适合放本地构建、未发布或临时改过的版本。
+
+注意：
+
+- 目录层级是 `plugins-extra\node_modules\<package.json 里的 name>\`，
+  里面必须有 `package.json`、`index.es` 等运行文件。
+- 改完代码重启 poi（或走插件重载）。
+- 想正常在线安装还是用插件管理器 / `npm install`，让它登记依赖；
+  不要既手拷又期望 npm 帮你维护。
